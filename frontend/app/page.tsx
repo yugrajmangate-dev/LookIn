@@ -18,7 +18,7 @@ import {
 import PageHeader from "@/components/PageHeader";
 import StatusBadge from "@/components/StatusBadge";
 import {
-  apiUrl,
+  adminFetch,
   type AttendanceRecord,
   type DailyRosterResponse,
   type ManualOverrideRequest,
@@ -60,9 +60,7 @@ export default function DailyRosterPage(): React.JSX.Element {
     setErrorMessage(null);
 
     try {
-      const response = await fetch(
-        apiUrl(`/api/attendance/daily-roster?date=${dateValue}`)
-      );
+      const response = await adminFetch(`/api/attendance/daily-roster?date=${dateValue}`);
 
       if (!response.ok) {
         const errorBody: ErrorResponse = await response.json();
@@ -92,7 +90,7 @@ export default function DailyRosterPage(): React.JSX.Element {
   /* ── Fetch total students for dashboard cards ───── */
   const fetchTotalStudents = useCallback(async () => {
     try {
-      const response = await fetch(apiUrl("/api/enroll/list"));
+      const response = await adminFetch("/api/enroll/list");
       if (!response.ok) return;
       const data = await response.json();
       if (typeof data.total_count === "number") {
@@ -115,6 +113,28 @@ export default function DailyRosterPage(): React.JSX.Element {
 
   const handleRefresh = (): void => {
     fetchRoster(selectedDate);
+  };
+
+  /* ── Export CSV (a plain link cannot send the login token) ── */
+  const handleExportCsv = async (): Promise<void> => {
+    setErrorMessage(null);
+    try {
+      const response = await adminFetch(
+        `/api/attendance/export-csv?date=${selectedDate}`
+      );
+      if (!response.ok) throw new Error("CSV export failed. Please try again.");
+
+      const fileUrl = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = fileUrl;
+      link.download = `attendance_${selectedDate}.csv`;
+      link.click();
+      URL.revokeObjectURL(fileUrl);
+    } catch (exportError) {
+      setErrorMessage(
+        exportError instanceof Error ? exportError.message : "CSV export failed."
+      );
+    }
   };
 
   /* ── Computed stats ──────────────────────────── */
@@ -159,7 +179,7 @@ export default function DailyRosterPage(): React.JSX.Element {
           status: overrideStatus,
         };
 
-        const response = await fetch(apiUrl("/api/attendance/manual-override"), {
+        const response = await adminFetch("/api/attendance/manual-override", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
@@ -249,15 +269,15 @@ export default function DailyRosterPage(): React.JSX.Element {
         </button>
 
         {/* Export CSV */}
-        <a
-          href={`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"}/api/attendance/export-csv?date=${selectedDate}`}
-          download
+        <button
+          type="button"
+          onClick={handleExportCsv}
           className="btn-secondary"
           aria-label="Export attendance as CSV"
         >
           <Download className="h-4 w-4" />
           <span className="hidden sm:inline">Export CSV</span>
-        </a>
+        </button>
       </PageHeader>
 
       {/* ── Date Display ───────────────────────────── */}

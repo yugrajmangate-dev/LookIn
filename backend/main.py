@@ -7,17 +7,23 @@ Run with:
     uvicorn main:app --reload --host 0.0.0.0 --port 8000
 """
 
+import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import HTTPBearer
 from fastapi.staticfiles import StaticFiles
 
 from config import settings
 from routes.admin import router as admin_router
 from routes.attendance import router as attendance_router
+from routes.auth import router as auth_router
 from routes.enroll import router as enroll_router
+from utils.auth import AdminAuthMiddleware, is_configured
 from utils.csv_handler import initialize_csv
+
+logger = logging.getLogger("lookin")
 
 
 @asynccontextmanager
@@ -32,6 +38,12 @@ async def lifespan(application: FastAPI):
     settings.unknown_faces_dir.mkdir(parents=True, exist_ok=True)
     settings.temp_video_dir.mkdir(parents=True, exist_ok=True)
     initialize_csv()
+    if not is_configured():
+        logger.warning(
+            "Admin login is not set up, so admin routes are closed. Set "
+            "ADMIN_USERNAME, ADMIN_PASSWORD (12+ characters) and "
+            "AUTH_SECRET (32+ characters)."
+        )
     yield
     # ── Shutdown ── (nothing to clean up for now)
 
@@ -42,6 +54,11 @@ app = FastAPI(
     version="0.1.0",
     lifespan=lifespan,
 )
+
+# ── Admin login check ──
+# Added before CORS so that CORS wraps it: browser preflight requests are
+# answered first, and 401 responses still carry the CORS headers.
+app.add_middleware(AdminAuthMiddleware)
 
 # ── CORS (allow configured origins + Vercel deployment) ──
 allowed_origins = [
@@ -69,9 +86,12 @@ app.mount(
 )
 
 # ── Register Routers ──
-app.include_router(enroll_router, prefix="/api")
-app.include_router(attendance_router, prefix="/api")
-app.include_router(admin_router, prefix="/api")
+# The middleware does the checking. This only adds the "Authorize" button to /docs.
+docs_auth = [Depends(HTTPBearer(auto_error=False))]
+app.include_router(auth_router, prefix="/api")
+app.include_router(enroll_router, prefix="/api", dependencies=docs_auth)
+app.include_router(attendance_router, prefix="/api", dependencies=docs_auth)
+app.include_router(admin_router, prefix="/api", dependencies=docs_auth)
 
 
 @app.get("/", tags=["Health"])

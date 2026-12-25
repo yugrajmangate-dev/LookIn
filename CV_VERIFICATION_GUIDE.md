@@ -67,10 +67,13 @@ New endpoint: `POST /api/enroll/test-cv`
 
 ## 🧪 Testing Procedures
 
+These requests need an admin token. Put the `token` value from `POST /api/auth/login` in `TOKEN` first.
+
 ### 1. Quick Detection Test
 ```bash
 # Test basic face detection
 curl -X POST "https://your-backend.render.com/api/enroll/test-cv" \
+  -H "Authorization: Bearer $TOKEN" \
   -F "test_type=detection" \
   -F "image=@test_photo.jpg"
 ```
@@ -85,6 +88,7 @@ curl -X POST "https://your-backend.render.com/api/enroll/test-cv" \
 ```bash
 # Test student matching accuracy
 curl -X POST "https://your-backend.render.com/api/enroll/test-cv" \
+  -H "Authorization: Bearer $TOKEN" \
   -F "test_type=recognition" \
   -F "image=@enrolled_student.jpg"
 ```

@@ -1,7 +1,7 @@
 """
 Quick end-to-end pipeline test for video upload and job status polling.
 
-Usage:
+Usage (ADMIN_USERNAME and ADMIN_PASSWORD must be set in the environment):
     python scripts/pipeline_test.py --video path/to/video.mp4
 """
 
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -55,9 +56,28 @@ def main() -> int:
     upload_url = f"{args.base_url.rstrip('/')}/api/attendance/upload-video"
     status_url = f"{args.base_url.rstrip('/')}/api/attendance/job-status"
 
+    session = requests.Session()
+    try:
+        login_response = session.post(
+            f"{args.base_url.rstrip('/')}/api/auth/login",
+            json={
+                "username": os.environ.get("ADMIN_USERNAME", ""),
+                "password": os.environ.get("ADMIN_PASSWORD", ""),
+            },
+            timeout=60,
+        )
+    except requests.RequestException as exc:
+        _print_json({"success": False, "error": "Login failed", "detail": str(exc)})
+        return 1
+
+    if login_response.status_code != 200:
+        _print_json({"success": False, "error": "Login failed", "detail": login_response.text})
+        return 1
+    session.headers["Authorization"] = f"Bearer {login_response.json()['token']}"
+
     try:
         with video_path.open("rb") as video_file:
-            response = requests.post(upload_url, files={"video": video_file}, timeout=60)
+            response = session.post(upload_url, files={"video": video_file}, timeout=60)
     except requests.RequestException as exc:
         _print_json({"success": False, "error": "Upload failed", "detail": str(exc)})
         return 1
@@ -85,7 +105,7 @@ def main() -> int:
             return 1
 
         try:
-            status_response = requests.get(f"{status_url}/{job_id}", timeout=30)
+            status_response = session.get(f"{status_url}/{job_id}", timeout=30)
         except requests.RequestException as exc:
             _print_json({"success": False, "error": "Status check failed", "detail": str(exc)})
             return 1

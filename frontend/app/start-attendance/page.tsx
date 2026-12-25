@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import SystemStatusPanel from "@/components/SystemStatusPanel";
-import { apiUrl, type WebcamRecognitionResponse, type WebcamFaceMatch } from "@/lib/api";
+import { adminFetch, type WebcamRecognitionResponse, type WebcamFaceMatch } from "@/lib/api";
 
 const ENROLL_PREFILL_IMAGE_KEY = "lookin_enroll_prefill_image";
 
@@ -248,7 +248,7 @@ export default function StartAttendancePage(): React.JSX.Element {
       let markedCount = 0;
       let failedCount = 0;
       for (const match of pending) {
-        const response = await fetch(apiUrl("/api/attendance/manual-override"), {
+        const response = await adminFetch("/api/attendance/manual-override", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -296,7 +296,7 @@ export default function StartAttendancePage(): React.JSX.Element {
       const formData = new FormData();
       formData.append("frame", blob, "frame.jpg");
 
-      const response = await fetch(apiUrl("/api/attendance/webcam-frame"), {
+      const response = await adminFetch("/api/attendance/webcam-frame", {
         method: "POST",
         body: formData,
       });

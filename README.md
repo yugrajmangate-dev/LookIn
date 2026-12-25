@@ -80,6 +80,16 @@ TEMP_VIDEO_DIRNAME=temp_videos
 FACE_MATCH_THRESHOLD=0.5
 FRAMES_PER_SECOND_TO_PROCESS=2
 CURRENT_ACADEMIC_YEAR=2026
+
+# Admin login (required)
+ADMIN_USERNAME=choose-a-username
+ADMIN_PASSWORD=at-least-12-characters
+AUTH_SECRET=at-least-32-random-characters
+```
+
+Make a random `AUTH_SECRET` with:
+```bash
+python -c "import secrets; print(secrets.token_hex(32))"
 ```
 
 Start the backend:
@@ -106,12 +116,21 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000) in your browser.
 
-### Login Credentials
+### Admin Login
 
-| Field | Value |
-|-------|-------|
-| Username | `i2it` |
-| Password | `*******` |
+Log in with the `ADMIN_USERNAME` and `ADMIN_PASSWORD` from `backend/.env`. The
+backend checks them and returns a session token that lasts 12 hours. If any of
+the three login settings is missing or too short, all admin routes stay closed.
+
+Students log in with their roll number only.
+
+### Tests
+
+```bash
+cd backend
+pip install -r requirements-dev.txt
+python -m pytest tests
+```
 
 ---
 
@@ -130,9 +149,10 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 1. Go to [render.com](https://render.com) → **New Web Service** → connect your GitHub repo.
 2. Render will detect `render.yaml` automatically and configure the service.
-3. After the first deploy, copy the service URL (e.g. `https://lookin-api.onrender.com`).
-4. Paste that URL into Vercel's `NEXT_PUBLIC_API_URL` environment variable.
-5. Also update `CORS_ORIGINS` in Render's environment settings to include your Vercel URL.
+3. Set `ADMIN_USERNAME`, `ADMIN_PASSWORD` (12+ characters) and `AUTH_SECRET` (32+ characters) under **Environment**.
+4. After the first deploy, copy the service URL (e.g. `https://lookin-api.onrender.com`).
+5. Paste that URL into Vercel's `NEXT_PUBLIC_API_URL` environment variable.
+6. Also update `CORS_ORIGINS` in Render's environment settings to include your Vercel URL.
 
 > **Important — Data Persistence on Free Tier:**  
 > Render's free tier uses an **ephemeral filesystem**. All data (attendance CSV,
@@ -145,9 +165,13 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ## API Endpoints
 
+Every route needs the header `Authorization: Bearer <token>`, except the health
+check, the login and the two student lookups. Get a token from `/api/auth/login`.
+
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | GET | `/` | Health check |
+| POST | `/api/auth/login` | Admin login, returns a token (public) |
 | POST | `/api/enroll/` | Enroll a student with face images |
 | GET | `/api/enroll/list` | List all enrolled students |
 | DELETE | `/api/enroll/{student_id}` | Remove a student's biometric data |
@@ -158,6 +182,8 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 | GET | `/api/attendance/export-csv?date=YYYY-MM-DD` | Download attendance CSV |
 | POST | `/api/attendance/manual-override` | Manually mark attendance |
 | POST | `/api/admin/alumni-cleanup` | Remove graduated student data |
+| GET | `/api/enroll/verify/{student_id}` | Student login check (public) |
+| GET | `/api/attendance/student/{student_id}` | Attendance history of one student (public) |
 
 ## License
 

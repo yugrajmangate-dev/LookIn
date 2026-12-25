@@ -8,11 +8,14 @@ import React, {
   useCallback,
   useMemo,
 } from "react";
-import { apiUrl } from "@/lib/api";
-
-// ── Hardcoded admin credentials (college authority only) ──────────
-const VALID_ADMIN_USERNAME = "i2it";
-const VALID_ADMIN_PASSWORD = "student";
+import {
+  apiUrl,
+  clearAdminToken,
+  getAdminToken,
+  setAdminToken,
+  SESSION_EXPIRED_EVENT,
+  type AdminLoginResponse,
+} from "@/lib/api";
 
 const SESSION_KEY = "lookin_auth";
 const ROLE_KEY = "lookin_role";
@@ -37,12 +40,10 @@ interface AuthContextValue {
   role: UserRole | null;
   /** Student info if logged in as a student. */
   studentInfo: StudentInfo | null;
-  /** Attempt to log in as admin. Returns an error message on failure, or null on success. */
-  loginAdmin: (username: string, password: string) => string | null;
+  /** Attempt to log in as admin. Returns a Promise with error message on failure, or null on success. */
+  loginAdmin: (username: string, password: string) => Promise<string | null>;
   /** Attempt to log in as student. Returns a Promise with error message on failure, or null on success. */
   loginStudent: (studentId: string) => Promise<string | null>;
-  /** Legacy login method for backwards compatibility. */
-  login: (username: string, password: string) => string | null;
   /** Log out and clear session. */
   logout: () => void;
 }
@@ -51,7 +52,7 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 /**
  * Provides authentication state to the entire app.
- * Supports two roles: admin (hardcoded credentials) and student (verified against biometrics).
+ * Supports two roles: admin (checked by the backend) and student (verified against biometrics).
  */
 export function AuthProvider({
   children,
@@ -70,7 +71,10 @@ export function AuthProvider({
       const storedRole = sessionStorage.getItem(ROLE_KEY) as UserRole | null;
       const storedStudent = sessionStorage.getItem(STUDENT_KEY);
 
-      if (stored === "true" && storedRole) {
+      // Sessions saved before the backend login existed have no token.
+      const isMissingToken = storedRole === "admin" && !getAdminToken();
+
+      if (stored === "true" && storedRole && !isMissingToken) {
         setIsAuthenticated(true);
         setRole(storedRole);
         if (storedStudent) {
@@ -85,28 +89,34 @@ export function AuthProvider({
 
   /* ── Admin Login handler ─────────────────────────────── */
   const loginAdmin = useCallback(
-    (username: string, password: string): string | null => {
-      const trimmedUser = username.trim().toLowerCase();
-      const trimmedPass = password.trim();
+    async (username: string, password: string): Promise<string | null> => {
+      try {
+        const response = await fetch(apiUrl("/api/auth/login"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username, password }),
+        });
 
-      if (
-        trimmedUser === VALID_ADMIN_USERNAME &&
-        trimmedPass === VALID_ADMIN_PASSWORD
-      ) {
-        setIsAuthenticated(true);
-        setRole("admin");
-        setStudentInfo(null);
-        try {
-          sessionStorage.setItem(SESSION_KEY, "true");
-          sessionStorage.setItem(ROLE_KEY, "admin");
-          sessionStorage.removeItem(STUDENT_KEY);
-        } catch {
-          // ignore storage errors
+        if (response.status === 401) return "Invalid username or password.";
+        if (response.status === 503) {
+          return "Admin login is not set up on the server yet.";
         }
-        return null; // success
+        if (!response.ok) return "Login failed. Please try again.";
+
+        const data: AdminLoginResponse = await response.json();
+        setAdminToken(data.token);
+        sessionStorage.setItem(SESSION_KEY, "true");
+        sessionStorage.setItem(ROLE_KEY, "admin");
+        sessionStorage.removeItem(STUDENT_KEY);
+      } catch (error) {
+        console.error("Admin login error:", error);
+        return "Cannot reach the server. It may be starting up, so try again in a minute.";
       }
 
-      return "Invalid username or password.";
+      setIsAuthenticated(true);
+      setRole("admin");
+      setStudentInfo(null);
+      return null; // success
     },
     []
   );
@@ -216,14 +226,6 @@ export function AuthProvider({
     []
   );
 
-  /* ── Legacy login (for backwards compatibility) ────────── */
-  const login = useCallback(
-    (username: string, password: string): string | null => {
-      return loginAdmin(username, password);
-    },
-    [loginAdmin]
-  );
-
   /* ── Logout handler ────────────────────────────── */
   const logout = useCallback(() => {
     setIsAuthenticated(false);
@@ -233,10 +235,17 @@ export function AuthProvider({
       sessionStorage.removeItem(SESSION_KEY);
       sessionStorage.removeItem(ROLE_KEY);
       sessionStorage.removeItem(STUDENT_KEY);
+      clearAdminToken();
     } catch {
       // ignore
     }
   }, []);
+
+  /* ── Return to login when the backend rejects the token ── */
+  useEffect(() => {
+    window.addEventListener(SESSION_EXPIRED_EVENT, logout);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, logout);
+  }, [logout]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -246,10 +255,9 @@ export function AuthProvider({
       studentInfo,
       loginAdmin,
       loginStudent,
-      login,
       logout,
     }),
-    [isAuthenticated, isLoading, role, studentInfo, loginAdmin, loginStudent, login, logout]
+    [isAuthenticated, isLoading, role, studentInfo, loginAdmin, loginStudent, logout]
   );
 
   return (

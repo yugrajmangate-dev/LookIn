@@ -31,7 +31,7 @@ export default function LoginPage(): React.JSX.Element {
 
     try {
       if (role === "admin") {
-        const result = loginAdmin(identifier, password);
+        const result = await loginAdmin(identifier, password);
         if (result) {
           setError(result);
           return;
