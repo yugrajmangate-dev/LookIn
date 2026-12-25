@@ -41,6 +41,9 @@ ATTENDANCE_CSV = attendance_logs.csv
 SUPABASE_URL = https://your-project.supabase.co
 SUPABASE_SERVICE_KEY = eyJhbGciOiJIUzI1...
 CORS_ORIGINS = http://localhost:3000,https://lookinportal.vercel.app
+ADMIN_USERNAME = your admin username
+ADMIN_PASSWORD = at least 12 characters
+AUTH_SECRET = at least 32 random characters
 ```
 
 ---

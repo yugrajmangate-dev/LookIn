@@ -24,6 +24,14 @@ class Settings(BaseSettings):
     current_academic_year: int = 2026
     cors_origins: str = "http://localhost:3000,http://localhost:3001,http://127.0.0.1:3000,http://127.0.0.1:3001,https://lookinportal.vercel.app"
 
+    # ── Admin login ───────────────────────────────────────
+    # All three are required. Without them every admin route stays closed.
+    # Password: at least 12 characters. Secret: at least 32 characters.
+    admin_username: str = ""
+    admin_password: str = ""
+    auth_secret: str = ""
+    admin_session_hours: int = 12
+
     # ── Supabase persistent storage (production) ──────────
     # Leave blank for local development (falls back to filesystem).
     # In production (Render), set both via environment variables.

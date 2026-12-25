@@ -16,6 +16,46 @@ export function apiUrl(path: string): string {
   return `${API_BASE_URL}${path}`;
 }
 
+// ──────────────────────────────────────────────
+//  Admin session
+// ──────────────────────────────────────────────
+
+const ADMIN_TOKEN_KEY = "lookin_admin_token";
+
+/** Fired when the backend no longer accepts the admin token. */
+export const SESSION_EXPIRED_EVENT = "lookin:session-expired";
+
+export function getAdminToken(): string | null {
+  return sessionStorage.getItem(ADMIN_TOKEN_KEY);
+}
+
+export function setAdminToken(token: string): void {
+  sessionStorage.setItem(ADMIN_TOKEN_KEY, token);
+}
+
+export function clearAdminToken(): void {
+  sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+}
+
+/**
+ * Call an admin route with the login token attached.
+ * A 401 means the session has ended, so the app returns to the login page.
+ */
+export async function adminFetch(
+  path: string,
+  init: RequestInit = {}
+): Promise<Response> {
+  const headers = new Headers(init.headers);
+  const token = getAdminToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+
+  const response = await fetch(apiUrl(path), { ...init, headers });
+  if (response.status === 401) {
+    window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+  }
+  return response;
+}
+
 /**
  * Construct a full static-file URL for backend-hosted assets.
  * If `path` is already an absolute URL (e.g. a Supabase CDN link),
@@ -33,6 +73,12 @@ export function staticUrl(path: string): string {
 //  Shared TypeScript interfaces matching
 //  backend Pydantic schemas
 // ──────────────────────────────────────────────
+
+export interface AdminLoginResponse {
+  success: boolean;
+  token: string;
+  expires_at: number;
+}
 
 export interface AttendanceRecord {
   student_id: string;

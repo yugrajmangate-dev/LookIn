@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import {
-  apiUrl,
+  adminFetch,
   type EnrolledStudentsListResponse,
   type EnrolledStudentSummary,
   type AlumniCleanupRequest,
@@ -57,7 +57,7 @@ export default function AdminPage(): React.JSX.Element {
     setDeleteError(null);
 
     try {
-      const response = await fetch(apiUrl("/api/enroll/list"));
+      const response = await adminFetch("/api/enroll/list");
       if (!response.ok) {
         const body: ErrorResponse = await response.json();
         throw new Error(body.detail ?? body.error);
@@ -87,7 +87,7 @@ export default function AdminPage(): React.JSX.Element {
       setConfirmDeleteId(null);
 
       try {
-        const response = await fetch(apiUrl(`/api/enroll/${studentId}`), {
+        const response = await adminFetch(`/api/enroll/${studentId}`, {
           method: "DELETE",
         });
         if (!response.ok) {
@@ -128,7 +128,7 @@ export default function AdminPage(): React.JSX.Element {
         const payload: AlumniCleanupRequest = {
           graduation_year_cutoff: yearNum,
         };
-        const response = await fetch(apiUrl("/api/admin/alumni-cleanup"), {
+        const response = await adminFetch("/api/admin/alumni-cleanup", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),

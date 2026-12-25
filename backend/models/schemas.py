@@ -10,6 +10,23 @@ from pydantic import BaseModel, Field
 
 
 # ──────────────────────────────────────────────
+#  Admin Login
+# ──────────────────────────────────────────────
+
+class AdminLoginRequest(BaseModel):
+    """Login details for the admin account."""
+    username: str = Field(..., min_length=1, max_length=128)
+    password: str = Field(..., min_length=1, max_length=256)
+
+
+class AdminLoginResponse(BaseModel):
+    """Signed session token returned after a successful login."""
+    success: bool = True
+    token: str
+    expires_at: int = Field(..., description="Expiry time in Unix seconds.")
+
+
+# ──────────────────────────────────────────────
 #  Enrollment (Face Onboarding)
 # ──────────────────────────────────────────────
 

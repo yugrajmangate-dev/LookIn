@@ -4,7 +4,7 @@ import React, { useState, useEffect, useCallback } from "react";
 import { RefreshCw, UserSearch, ImageOff, ZoomIn, X, AlertCircle, Clock } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import {
-  apiUrl,
+  adminFetch,
   staticUrl,
   type UnknownFaceEntry,
   type UnknownFacesListResponse,
@@ -25,7 +25,7 @@ export default function UnknownFacesReviewPage(): React.JSX.Element {
     setErrorMessage(null);
 
     try {
-      const response = await fetch(apiUrl("/api/attendance/unknown-faces"));
+      const response = await adminFetch("/api/attendance/unknown-faces");
 
       if (!response.ok) {
         const errorBody: ErrorResponse = await response.json();

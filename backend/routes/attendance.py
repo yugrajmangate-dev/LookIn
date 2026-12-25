@@ -48,6 +48,7 @@ from models.schemas import (
     WebcamFaceMatch,
     WebcamRecognitionResponse,
 )
+from utils.auth import PHOTO_PATH_PREFIX, sign_photo_path
 from utils.csv_handler import fetch_daily_roster, manual_override_attendance
 from utils.storage import list_unknown_face_images, load_attendance_df, load_biometrics_raw
 from utils.vision_engine import process_video
@@ -304,7 +305,7 @@ async def list_unknown_faces() -> UnknownFacesListResponse:
     face_entries: List[UnknownFaceEntry] = [
         UnknownFaceEntry(
             filename=img["filename"],
-            image_url=img["image_url"],
+            image_url=_viewable_url(img["image_url"]),
             detected_at=_extract_timestamp_from_filename(img["filename"]),
         )
         for img in images
@@ -315,6 +316,13 @@ async def list_unknown_faces() -> UnknownFacesListResponse:
         total_count=len(face_entries),
         faces=face_entries,
     )
+
+
+def _viewable_url(image_url: str) -> str:
+    """Sign photos served by this API; Supabase links are returned unchanged."""
+    if image_url.startswith(PHOTO_PATH_PREFIX):
+        return sign_photo_path(image_url)
+    return image_url
 
 
 def _extract_timestamp_from_filename(filename: str) -> Optional[str]:

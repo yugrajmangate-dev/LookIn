@@ -34,6 +34,15 @@ services:
         value: "2"
       - key: CURRENT_ACADEMIC_YEAR
         value: "2026"
+      # ── Admin login (required) ───────────────────────────────────────────────
+      # Set these in the Render dashboard. Without them all admin routes stay closed.
+      # Password: at least 12 characters. AUTH_SECRET: at least 32 characters.
+      - key: ADMIN_USERNAME
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: AUTH_SECRET
+        generateValue: true
       # ── Supabase persistent storage (Option B — free tier) ──────────────────
       # Create a free project at https://supabase.com, then fill in these values.
       # Buckets needed: "lookin-data" (private) and "unknown-faces" (public).

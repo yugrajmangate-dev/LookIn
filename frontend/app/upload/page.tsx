@@ -18,7 +18,7 @@ import {
 import Link from "next/link";
 import PageHeader from "@/components/PageHeader";
 import {
-  apiUrl,
+  adminFetch,
   type VideoUploadResponse,
   type JobStatusResponse,
   type ErrorResponse,
@@ -106,7 +106,7 @@ export default function UploadVideoPage(): React.JSX.Element {
 
     pollIntervalRef.current = setInterval(async () => {
       try {
-        const response = await fetch(apiUrl(`/api/attendance/job-status/${id}`));
+        const response = await adminFetch(`/api/attendance/job-status/${id}`);
         if (!response.ok) return;
         const data: JobStatusResponse = await response.json();
         setJobResult(data);
@@ -143,7 +143,7 @@ export default function UploadVideoPage(): React.JSX.Element {
     formData.append("video", selectedFile);
 
     try {
-      const response = await fetch(apiUrl("/api/attendance/upload-video"), {
+      const response = await adminFetch("/api/attendance/upload-video", {
         method: "POST",
         body: formData,
       });
