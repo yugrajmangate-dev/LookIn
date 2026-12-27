@@ -26,6 +26,29 @@ class AdminLoginResponse(BaseModel):
     expires_at: int = Field(..., description="Expiry time in Unix seconds.")
 
 
+class StudentLoginRequest(BaseModel):
+    """Login details for a student."""
+    student_id: str = Field(..., min_length=1, max_length=64)
+    pin: str = Field(..., min_length=1, max_length=32)
+
+
+class StudentLoginResponse(AdminLoginResponse):
+    """Signed session token plus the profile shown in the student portal."""
+    student_id: str
+    student_name: str
+    division: Optional[str] = None
+
+
+class SetPinRequest(BaseModel):
+    """New login PIN for a student, chosen by the admin."""
+    pin: str = Field(..., pattern=r"^[0-9]{6}$", description="Six digits.")
+
+
+class SetPinResponse(BaseModel):
+    success: bool = True
+    message: str
+
+
 # ──────────────────────────────────────────────
 #  Enrollment (Face Onboarding)
 # ──────────────────────────────────────────────
@@ -83,6 +106,10 @@ class StudentBiometricRecord(BaseModel):
     encodings: List[EncodingRecord] = Field(
         default_factory=list,
         description="One or more face encodings for robust matching.",
+    )
+    pin_hash: Optional[str] = Field(
+        default=None,
+        description="Salted hash of the student's login PIN.",
     )
 
 
@@ -364,6 +391,10 @@ class EnrolledStudentSummary(BaseModel):
         default=None,
         description="Timestamp of the first registered encoding.",
     )
+    has_pin: bool = Field(
+        default=False,
+        description="Whether the student can log in with a PIN.",
+    )
 
 
 class EnrolledStudentsListResponse(BaseModel):
@@ -398,15 +429,6 @@ class StudentAttendanceHistoryResponse(BaseModel):
         description="Percentage of days marked present.",
     )
     records: List[AttendanceRecord]
-
-
-class StudentVerifyResponse(BaseModel):
-    """Response verifying whether a student exists in the biometrics store."""
-    success: bool = True
-    exists: bool
-    student_id: str
-    student_name: Optional[str] = None
-    division: Optional[str] = None
 
 
 # ──────────────────────────────────────────────

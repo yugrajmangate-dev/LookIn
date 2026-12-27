@@ -17,36 +17,36 @@ export function apiUrl(path: string): string {
 }
 
 // ──────────────────────────────────────────────
-//  Admin session
+//  Login session
 // ──────────────────────────────────────────────
 
-const ADMIN_TOKEN_KEY = "lookin_admin_token";
+const TOKEN_KEY = "lookin_token";
 
-/** Fired when the backend no longer accepts the admin token. */
+/** Fired when the backend no longer accepts the login token. */
 export const SESSION_EXPIRED_EVENT = "lookin:session-expired";
 
-export function getAdminToken(): string | null {
-  return sessionStorage.getItem(ADMIN_TOKEN_KEY);
+export function getSessionToken(): string | null {
+  return sessionStorage.getItem(TOKEN_KEY);
 }
 
-export function setAdminToken(token: string): void {
-  sessionStorage.setItem(ADMIN_TOKEN_KEY, token);
+export function setSessionToken(token: string): void {
+  sessionStorage.setItem(TOKEN_KEY, token);
 }
 
-export function clearAdminToken(): void {
-  sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+export function clearSessionToken(): void {
+  sessionStorage.removeItem(TOKEN_KEY);
 }
 
 /**
- * Call an admin route with the login token attached.
+ * Call a protected route with the login token attached.
  * A 401 means the session has ended, so the app returns to the login page.
  */
-export async function adminFetch(
+export async function authFetch(
   path: string,
   init: RequestInit = {}
 ): Promise<Response> {
   const headers = new Headers(init.headers);
-  const token = getAdminToken();
+  const token = getSessionToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
 
   const response = await fetch(apiUrl(path), { ...init, headers });
@@ -78,6 +78,17 @@ export interface AdminLoginResponse {
   success: boolean;
   token: string;
   expires_at: number;
+}
+
+export interface StudentLoginResponse extends AdminLoginResponse {
+  student_id: string;
+  student_name: string;
+  division: string | null;
+}
+
+export interface SetPinResponse {
+  success: boolean;
+  message: string;
 }
 
 export interface AttendanceRecord {
@@ -186,6 +197,7 @@ export interface EnrolledStudentSummary {
   graduation_year: number | null;
   encoding_count: number;
   registered_at: string | null;
+  has_pin: boolean;
 }
 
 export interface EnrolledStudentsListResponse {
@@ -214,14 +226,6 @@ export interface StudentAttendanceHistoryResponse {
   absent_count: number;
   attendance_percentage: number;
   records: AttendanceRecord[];
-}
-
-export interface StudentVerifyResponse {
-  success: boolean;
-  exists: boolean;
-  student_id: string;
-  student_name: string | null;
-  division: string | null;
 }
 
 // ──────────────────────────────────────────────

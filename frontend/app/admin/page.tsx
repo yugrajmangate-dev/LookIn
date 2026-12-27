@@ -13,19 +13,27 @@ import {
   RefreshCw,
   UserMinus,
   Info,
+  KeyRound,
   Search,
   BookOpen,
 } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import {
-  adminFetch,
+  authFetch,
   type EnrolledStudentsListResponse,
   type EnrolledStudentSummary,
   type AlumniCleanupRequest,
   type AlumniCleanupResult,
   type DeleteStudentResponse,
+  type SetPinResponse,
   type ErrorResponse,
 } from "@/lib/api";
+
+/** Suggest a random PIN, so the admin does not reuse an easy one. */
+function randomPin(): string {
+  const [value] = crypto.getRandomValues(new Uint32Array(1));
+  return String(value % 1_000_000).padStart(6, "0");
+}
 
 export default function AdminPage(): React.JSX.Element {
   /* ── Enrolled students state ─────────────────────────── */
@@ -40,6 +48,13 @@ export default function AdminPage(): React.JSX.Element {
   const [deleteSuccess, setDeleteSuccess] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  /* ── Student PIN state ───────────────────────────────── */
+  const [pinStudentId, setPinStudentId] = useState<string | null>(null);
+  const [pinValue, setPinValue] = useState("");
+  const [isSavingPin, setIsSavingPin] = useState(false);
+  const [pinSuccess, setPinSuccess] = useState<string | null>(null);
+  const [pinError, setPinError] = useState<string | null>(null);
 
   /* ── Alumni cleanup state ────────────────────────────── */
   const [cutoffYear, setCutoffYear] = useState<string>(
@@ -57,7 +72,7 @@ export default function AdminPage(): React.JSX.Element {
     setDeleteError(null);
 
     try {
-      const response = await adminFetch("/api/enroll/list");
+      const response = await authFetch("/api/enroll/list");
       if (!response.ok) {
         const body: ErrorResponse = await response.json();
         throw new Error(body.detail ?? body.error);
@@ -87,7 +102,7 @@ export default function AdminPage(): React.JSX.Element {
       setConfirmDeleteId(null);
 
       try {
-        const response = await adminFetch(`/api/enroll/${studentId}`, {
+        const response = await authFetch(`/api/enroll/${studentId}`, {
           method: "DELETE",
         });
         if (!response.ok) {
@@ -109,6 +124,49 @@ export default function AdminPage(): React.JSX.Element {
     []
   );
 
+  /* ── Set a student's PIN ─────────────────────────────── */
+  const openPinForm = (studentId: string): void => {
+    setPinStudentId(studentId);
+    setPinValue(randomPin());
+    setPinSuccess(null);
+    setPinError(null);
+    setConfirmDeleteId(null);
+  };
+
+  const handleSavePin = async (event: React.FormEvent): Promise<void> => {
+    event.preventDefault();
+    if (!pinStudentId) return;
+    setIsSavingPin(true);
+    setPinError(null);
+
+    try {
+      const response = await authFetch(
+        `/api/enroll/${encodeURIComponent(pinStudentId)}/pin`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pin: pinValue }),
+        }
+      );
+      if (!response.ok) throw new Error("Could not save the PIN. Please try again.");
+
+      const data: SetPinResponse = await response.json();
+      setPinSuccess(
+        `${data.message} PIN: ${pinValue}. Note it now, it is not shown again.`
+      );
+      setStudents((prev) =>
+        prev.map((s) =>
+          s.student_id === pinStudentId ? { ...s, has_pin: true } : s
+        )
+      );
+      setPinStudentId(null);
+    } catch (err) {
+      setPinError(err instanceof Error ? err.message : "Could not save the PIN.");
+    } finally {
+      setIsSavingPin(false);
+    }
+  };
+
   /* ── Alumni cleanup ──────────────────────────────────── */
   const handleCleanup = useCallback(
     async (event: React.FormEvent) => {
@@ -128,7 +186,7 @@ export default function AdminPage(): React.JSX.Element {
         const payload: AlumniCleanupRequest = {
           graduation_year_cutoff: yearNum,
         };
-        const response = await adminFetch("/api/admin/alumni-cleanup", {
+        const response = await authFetch("/api/admin/alumni-cleanup", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
@@ -195,6 +253,19 @@ export default function AdminPage(): React.JSX.Element {
         <div className="alert-error mb-4 animate-fade-in sm:mb-6">
           <AlertCircle className="mt-0.5 h-5 w-5 flex-shrink-0 text-red-500" />
           <p className="text-sm text-red-700">{deleteError}</p>
+        </div>
+      )}
+
+      {pinSuccess && (
+        <div className="alert-success mb-4 animate-fade-in sm:mb-6">
+          <CheckCircle2 className="mt-0.5 h-5 w-5 flex-shrink-0 text-emerald-600" />
+          <p className="text-sm text-emerald-800">{pinSuccess}</p>
+        </div>
+      )}
+      {pinError && (
+        <div className="alert-error mb-4 animate-fade-in sm:mb-6">
+          <AlertCircle className="mt-0.5 h-5 w-5 flex-shrink-0 text-red-500" />
+          <p className="text-sm text-red-700">{pinError}</p>
         </div>
       )}
 
@@ -351,18 +422,60 @@ export default function AdminPage(): React.JSX.Element {
                                 Cancel
                               </button>
                             </div>
-                          ) : (
-                            <button
-                              onClick={() =>
-                                setConfirmDeleteId(student.student_id)
-                              }
-                              disabled={deletingId === student.student_id}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-600 transition-all hover:bg-red-100 hover:border-red-300 disabled:opacity-50"
-                              title="Remove student"
+                          ) : pinStudentId === student.student_id ? (
+                            <form
+                              onSubmit={handleSavePin}
+                              className="flex flex-wrap items-center justify-end gap-1.5"
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
-                              <span className="hidden sm:inline">Remove</span>
-                            </button>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                pattern="[0-9]{6}"
+                                maxLength={6}
+                                required
+                                title="Six digits"
+                                aria-label={`New PIN for ${student.student_name}`}
+                                value={pinValue}
+                                onChange={(e) => setPinValue(e.target.value)}
+                                className="w-20 rounded-lg border border-gray-200 px-2 py-1.5 text-center font-mono text-xs text-gray-900"
+                              />
+                              <button
+                                type="submit"
+                                disabled={isSavingPin}
+                                className="rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700 disabled:opacity-50"
+                              >
+                                {isSavingPin ? "Saving…" : "Save PIN"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPinStudentId(null)}
+                                className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-600 transition-colors hover:bg-gray-50"
+                              >
+                                Cancel
+                              </button>
+                            </form>
+                          ) : (
+                            <div className="flex items-center justify-end gap-1.5">
+                              <button
+                                onClick={() => openPinForm(student.student_id)}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-600 transition-colors hover:bg-gray-50"
+                                title={student.has_pin ? "Change login PIN" : "Set login PIN"}
+                              >
+                                <KeyRound className="h-3.5 w-3.5" />
+                                {student.has_pin ? "Change PIN" : "Set PIN"}
+                              </button>
+                              <button
+                                onClick={() =>
+                                  setConfirmDeleteId(student.student_id)
+                                }
+                                disabled={deletingId === student.student_id}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-600 transition-all hover:bg-red-100 hover:border-red-300 disabled:opacity-50"
+                                title="Remove student"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                <span className="hidden sm:inline">Remove</span>
+                              </button>
+                            </div>
                           )}
                         </td>
                       </tr>

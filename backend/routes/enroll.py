@@ -18,7 +18,6 @@ from datetime import datetime, timezone
 from typing import Dict, List
 import time
 import io
-import re
 
 import face_recognition
 import numpy as np
@@ -34,15 +33,15 @@ from models.schemas import (
     EnrolledStudentSummary,
     EnrolledStudentsListResponse,
     DeleteStudentResponse,
-    StudentVerifyResponse,
+    SetPinRequest,
+    SetPinResponse,
     CVVerificationRequest,
     CVVerificationResult,
 )
+from utils.auth import clear_pin_attempts, error_response, hash_pin
 from utils.storage import load_biometrics_raw, save_biometrics_raw
 
 router = APIRouter(prefix="/enroll", tags=["Enrollment"])
-
-IRN_PATTERN = re.compile(r"^CS24(0[1-9]|[1-8][0-9]|90)$", re.IGNORECASE)
 
 # ──────────────────────────────────────────────
 #  Helpers
@@ -314,6 +313,7 @@ async def list_enrolled_students() -> EnrolledStudentsListResponse:
                 graduation_year=record.graduation_year,
                 encoding_count=len(record.encodings),
                 registered_at=first_registered,
+                has_pin=record.pin_hash is not None,
             )
         )
 
@@ -387,66 +387,34 @@ async def delete_student(student_id: str) -> DeleteStudentResponse:
 
 
 # ──────────────────────────────────────────────
-#  GET /verify/{student_id}  (Phase 6 — Student Login)
+#  PUT /{student_id}/pin
 # ──────────────────────────────────────────────
 
-@router.get(
-    "/verify/{student_id}",
-    response_model=StudentVerifyResponse,
-    summary="Verify if a student is enrolled",
+@router.put(
+    "/{student_id}/pin",
+    response_model=SetPinResponse,
+    responses={404: {"model": ErrorResponse}},
+    summary="Set a student's login PIN",
     description=(
-        "Checks whether a student with the given ID exists in the biometrics store. "
-        "Used by the student login flow to validate credentials."
+        "Sets or replaces the six-digit PIN. This also unlocks the student "
+        "after too many wrong attempts and ends their open sessions."
     ),
 )
-async def verify_student(student_id: str) -> StudentVerifyResponse:
-    """
-    Check if a student exists in the biometrics store.
-
-    This endpoint is used by the student portal login to verify
-    that a student ID is valid before granting access.
-    """
-    normalized_student_id = student_id.strip().upper()
-
-    try:
-        biometrics_store = _load_biometrics_store()
-    except Exception:
-        # If storage is unavailable, still allow configured IRN range for login.
-        if IRN_PATTERN.fullmatch(normalized_student_id):
-            return StudentVerifyResponse(
-                exists=True,
-                student_id=normalized_student_id,
-                student_name=f"Student {normalized_student_id}",
-                division="Computer Science",
-            )
-        return StudentVerifyResponse(
-            exists=False,
-            student_id=normalized_student_id,
-            student_name=None,
-            division=None,
+def set_student_pin(student_id: str, payload: SetPinRequest):
+    """**Admin-only** endpoint. Only a salted hash of the PIN is stored."""
+    biometrics_store = _load_biometrics_store()
+    if student_id not in biometrics_store:
+        return error_response(
+            404, "Student not found", f"No student with ID '{student_id}' is enrolled."
         )
 
-    if normalized_student_id not in biometrics_store:
-        if IRN_PATTERN.fullmatch(normalized_student_id):
-            return StudentVerifyResponse(
-                exists=True,
-                student_id=normalized_student_id,
-                student_name=f"Student {normalized_student_id}",
-                division="Computer Science",
-            )
-        return StudentVerifyResponse(
-            exists=False,
-            student_id=normalized_student_id,
-            student_name=None,
-            division=None,
-        )
+    student = biometrics_store[student_id]
+    student.pin_hash = hash_pin(payload.pin)
+    _save_biometrics_store(biometrics_store)
+    clear_pin_attempts(student_id.strip().upper())
 
-    student = biometrics_store[normalized_student_id]
-    return StudentVerifyResponse(
-        exists=True,
-        student_id=normalized_student_id,
-        student_name=student.student_name,
-        division=student.division,
+    return SetPinResponse(
+        message=f"PIN saved for '{student.student_name}' ({student_id})."
     )
 
 

@@ -28,6 +28,7 @@ from fastapi import (
     File,
     HTTPException,
     Query,
+    Request,
     UploadFile,
     status,
 )
@@ -48,9 +49,19 @@ from models.schemas import (
     WebcamFaceMatch,
     WebcamRecognitionResponse,
 )
-from utils.auth import PHOTO_PATH_PREFIX, sign_photo_path
+from utils.auth import (
+    PHOTO_PATH_PREFIX,
+    error_response,
+    may_view_student,
+    sign_photo_path,
+)
 from utils.csv_handler import fetch_daily_roster, manual_override_attendance
-from utils.storage import list_unknown_face_images, load_attendance_df, load_biometrics_raw
+from utils.storage import (
+    find_student_id,
+    list_unknown_face_images,
+    load_attendance_df,
+    load_biometrics_raw,
+)
 from utils.vision_engine import process_video
 
 import time
@@ -656,24 +667,35 @@ async def export_attendance_csv(
 @router.get(
     "/student/{student_id}",
     response_model=StudentAttendanceHistoryResponse,
-    responses={404: {"model": ErrorResponse}},
+    responses={401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
     summary="Get full attendance history for a specific student",
     description=(
         "Returns all attendance records for a given student across all dates. "
         "Used by the student portal to display their personal attendance history."
     ),
 )
-async def get_student_attendance(student_id: str) -> StudentAttendanceHistoryResponse:
+async def get_student_attendance(student_id: str, request: Request):
     """
     Fetch the complete attendance history for a single student.
+
+    Open to the admin and to the student whose record this is.
 
     The student must exist in the biometrics store for name/division lookup.
     Returns attendance percentage and all records sorted by date descending.
     """
     # Verify student exists in biometrics
     biometrics = load_biometrics_raw()
-    normalized_student_id = student_id.strip().upper()
+    normalized_student_id = find_student_id(biometrics, student_id)
     student_data = biometrics.get(normalized_student_id)
+
+    if not may_view_student(
+        request.headers.get("authorization"),
+        normalized_student_id,
+        (student_data or {}).get("pin_hash"),
+    ):
+        return error_response(
+            401, "Login required", "Please log in to see this attendance record."
+        )
 
     if not student_data:
         if IRN_PATTERN.fullmatch(normalized_student_id):
@@ -743,7 +765,8 @@ async def get_student_attendance(student_id: str) -> StudentAttendanceHistoryRes
             AttendanceRecord(
                 student_id=row["student_id"],
                 student_name=row["student_name"],
-                division=row.get("division"),
+                # An empty CSV cell is read as NaN, not None.
+                division=row["division"] if isinstance(row["division"], str) else None,
                 date=date.fromisoformat(row["date"]),
                 time=row["time"],
                 status=row["status"],

@@ -122,7 +122,12 @@ Log in with the `ADMIN_USERNAME` and `ADMIN_PASSWORD` from `backend/.env`. The
 backend checks them and returns a session token that lasts 12 hours. If any of
 the three login settings is missing or too short, all admin routes stay closed.
 
-Students log in with their roll number only.
+### Student Login
+
+Students log in with their roll number and a six-digit PIN, and see only their
+own attendance. The admin sets each PIN under **Student Database → Set PIN**.
+A student without a PIN cannot log in. After five wrong PINs, that student is
+locked for 15 minutes, or until the admin sets a new PIN.
 
 ### Tests
 
@@ -166,7 +171,8 @@ python -m pytest tests
 ## API Endpoints
 
 Every route needs the header `Authorization: Bearer <token>`, except the health
-check, the login and the two student lookups. Get a token from `/api/auth/login`.
+check and the two login routes. A student token opens only that student's own
+attendance history.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
@@ -182,8 +188,9 @@ check, the login and the two student lookups. Get a token from `/api/auth/login`
 | GET | `/api/attendance/export-csv?date=YYYY-MM-DD` | Download attendance CSV |
 | POST | `/api/attendance/manual-override` | Manually mark attendance |
 | POST | `/api/admin/alumni-cleanup` | Remove graduated student data |
-| GET | `/api/enroll/verify/{student_id}` | Student login check (public) |
-| GET | `/api/attendance/student/{student_id}` | Attendance history of one student (public) |
+| POST | `/api/auth/student-login` | Student login with roll number and PIN, returns a token (public) |
+| PUT | `/api/enroll/{student_id}/pin` | Set a student's login PIN |
+| GET | `/api/attendance/student/{student_id}` | Attendance history of one student (admin or that student) |
 
 ## License
 
