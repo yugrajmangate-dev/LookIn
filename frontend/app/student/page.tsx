@@ -14,7 +14,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
-import { apiUrl, type AttendanceRecord } from "@/lib/api";
+import { authFetch, type AttendanceRecord } from "@/lib/api";
 
 interface StudentAttendanceResponse {
   success: boolean;
@@ -65,8 +65,8 @@ export default function StudentDashboard(): React.JSX.Element {
 
         let response: Response;
         try {
-          response = await fetch(
-            apiUrl(`/api/attendance/student/${encodeURIComponent(studentInfo.student_id)}`),
+          response = await authFetch(
+            `/api/attendance/student/${encodeURIComponent(studentInfo.student_id)}`,
             {
               signal: controller.signal,
               cache: "no-store",

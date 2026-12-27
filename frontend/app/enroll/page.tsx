@@ -21,7 +21,7 @@ import {
 import PageHeader from "@/components/PageHeader";
 import SystemStatusPanel from "@/components/SystemStatusPanel";
 import {
-  adminFetch,
+  authFetch,
   type EnrollmentResponse,
   type ErrorResponse,
   type WebcamFaceMatch,
@@ -128,7 +128,7 @@ export default function EnrollStudentPage(): React.JSX.Element {
           formData.append("graduation_year", graduationYear.trim());
         images.forEach((img) => formData.append("images", img.file));
 
-        const response = await adminFetch("/api/enroll/", {
+        const response = await authFetch("/api/enroll/", {
           method: "POST",
           body: formData,
         });
@@ -281,7 +281,7 @@ export default function EnrollStudentPage(): React.JSX.Element {
       const formData = new FormData();
       formData.append("frame", blob, "frame.jpg");
 
-      const response = await adminFetch("/api/attendance/webcam-frame", {
+      const response = await authFetch("/api/attendance/webcam-frame", {
         method: "POST",
         body: formData,
       });

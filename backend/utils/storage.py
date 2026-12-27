@@ -110,6 +110,12 @@ def load_biometrics_raw() -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def find_student_id(biometrics: dict, student_id: str) -> str:
+    """Return the stored ID that matches, ignoring case and outer spaces."""
+    wanted = student_id.strip().upper()
+    return next((key for key in biometrics if key.upper() == wanted), wanted)
+
+
 def save_biometrics_raw(data: dict) -> None:
     """Persist the raw biometrics dict."""
     encoded = json.dumps(data, indent=2, default=str).encode("utf-8")

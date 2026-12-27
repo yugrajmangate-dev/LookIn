@@ -14,7 +14,7 @@ from utils import auth
 PUBLIC = {
     ("GET", "/"),
     ("POST", "/api/auth/login"),
-    ("GET", "/api/enroll/verify/{student_id}"),
+    ("POST", "/api/auth/student-login"),
     ("GET", "/api/attendance/student/{student_id}"),
 }
 
@@ -32,7 +32,7 @@ PROTECTED = [route for route in _api_routes() if route not in PUBLIC]
 
 
 def test_the_known_admin_routes_are_in_the_protected_list():
-    assert len(PROTECTED) == 12
+    assert len(PROTECTED) == 13
     assert ("DELETE", "/api/enroll/{student_id}") in PROTECTED
     assert ("POST", "/api/admin/alumni-cleanup") in PROTECTED
 
@@ -55,10 +55,8 @@ def test_admin_routes_work_with_a_token(client, admin_headers):
         assert client.get(path, headers=admin_headers).status_code == 200
 
 
-def test_student_lookups_stay_open(client):
+def test_health_check_stays_open(client):
     assert client.get("/").status_code == 200
-    assert client.get("/api/enroll/verify/CS2401").json()["exists"] is True
-    assert client.get("/api/attendance/student/CS2401").status_code == 200
 
 
 def test_delete_without_login_keeps_the_student(client, admin_headers):

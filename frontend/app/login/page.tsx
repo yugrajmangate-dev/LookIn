@@ -39,7 +39,7 @@ export default function LoginPage(): React.JSX.Element {
 
         router.replace("/");
       } else {
-        const result = await loginStudent(identifier);
+        const result = await loginStudent(identifier, password);
         if (result) {
           setError(result);
           return;
@@ -136,7 +136,7 @@ export default function LoginPage(): React.JSX.Element {
                 placeholder={
                   role === "admin"
                     ? "Enter your username"
-                    : "Example: CS2470 (CS2401 to CS2490)"
+                    : "Example: CS2470"
                 }
                 value={identifier}
                 onChange={(e) =>
@@ -150,25 +150,28 @@ export default function LoginPage(): React.JSX.Element {
               />
             </div>
 
-            {/* Password (only for admin) */}
-            {role === "admin" && (
-              <div>
-                <label
-                  htmlFor="password"
-                  className="mb-2 block text-sm font-medium text-gray-300"
-                >
-                  Password
-                </label>
-                <input
-                  id="password"
-                  type="password"
-                  required
-                  autoComplete="current-password"
-                  placeholder="Enter your password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="block w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white placeholder:text-gray-500 transition-all focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/20"
-                />
+            {/* Password (admin) or PIN (student) */}
+            <div>
+              <label
+                htmlFor="password"
+                className="mb-2 block text-sm font-medium text-gray-300"
+              >
+                {role === "admin" ? "Password" : "PIN"}
+              </label>
+              <input
+                id="password"
+                type="password"
+                required
+                autoComplete="current-password"
+                inputMode={role === "admin" ? undefined : "numeric"}
+                placeholder={
+                  role === "admin" ? "Enter your password" : "6-digit PIN"
+                }
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="block w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white placeholder:text-gray-500 transition-all focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/20"
+              />
+              {role === "admin" && (
                 <div className="mt-2 text-right">
                   <button
                     type="button"
@@ -177,15 +180,15 @@ export default function LoginPage(): React.JSX.Element {
                     Forgot password?
                   </button>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
 
             {/* Student info badge */}
             {role === "student" && (
               <div className="flex items-center gap-2 rounded-xl border border-brand-500/20 bg-brand-500/10 px-3 py-2">
                 <GraduationCap className="h-4 w-4 flex-shrink-0 text-brand-400" />
                 <p className="text-xs leading-relaxed text-brand-300/90">
-                  Student login accepts IRN format (example: CS2470). Demo range enabled: CS2401 to CS2490.
+                  Use your roll number and the PIN from your admin.
                 </p>
               </div>
             )}

@@ -18,7 +18,7 @@ import {
 import PageHeader from "@/components/PageHeader";
 import StatusBadge from "@/components/StatusBadge";
 import {
-  adminFetch,
+  authFetch,
   type AttendanceRecord,
   type DailyRosterResponse,
   type ManualOverrideRequest,
@@ -60,7 +60,7 @@ export default function DailyRosterPage(): React.JSX.Element {
     setErrorMessage(null);
 
     try {
-      const response = await adminFetch(`/api/attendance/daily-roster?date=${dateValue}`);
+      const response = await authFetch(`/api/attendance/daily-roster?date=${dateValue}`);
 
       if (!response.ok) {
         const errorBody: ErrorResponse = await response.json();
@@ -90,7 +90,7 @@ export default function DailyRosterPage(): React.JSX.Element {
   /* ── Fetch total students for dashboard cards ───── */
   const fetchTotalStudents = useCallback(async () => {
     try {
-      const response = await adminFetch("/api/enroll/list");
+      const response = await authFetch("/api/enroll/list");
       if (!response.ok) return;
       const data = await response.json();
       if (typeof data.total_count === "number") {
@@ -119,7 +119,7 @@ export default function DailyRosterPage(): React.JSX.Element {
   const handleExportCsv = async (): Promise<void> => {
     setErrorMessage(null);
     try {
-      const response = await adminFetch(
+      const response = await authFetch(
         `/api/attendance/export-csv?date=${selectedDate}`
       );
       if (!response.ok) throw new Error("CSV export failed. Please try again.");
@@ -179,7 +179,7 @@ export default function DailyRosterPage(): React.JSX.Element {
           status: overrideStatus,
         };
 
-        const response = await adminFetch("/api/attendance/manual-override", {
+        const response = await authFetch("/api/attendance/manual-override", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
