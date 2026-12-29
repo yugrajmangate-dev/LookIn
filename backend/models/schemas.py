@@ -203,7 +203,7 @@ class UnknownFaceEntry(BaseModel):
     )
     image_url: str = Field(
         ...,
-        description="Publicly accessible URL to retrieve the image.",
+        description="Link to the image. It expires after an hour.",
     )
     detected_at: Optional[str] = Field(
         default=None,

@@ -164,7 +164,9 @@ python -m pytest tests
 > face encodings, unknown face images) is **wiped on every redeploy**.  
 > To avoid data loss in production:
 > - Upgrade to a Render paid plan and attach a **Persistent Disk** mounted at `/app/data`.
-> - Or migrate data storage to an external service (S3, Supabase, PostgreSQL).
+> - Or use Supabase Storage: create two private buckets, `lookin-data` and `unknown-faces`,
+>   then set `SUPABASE_URL` and `SUPABASE_SERVICE_KEY` on Render. If Supabase cannot be reached,
+>   the API refuses the change and shows an error, so stored data is never overwritten.
 
 ---
 

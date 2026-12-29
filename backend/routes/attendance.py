@@ -73,8 +73,6 @@ from PIL import Image
 
 router = APIRouter(prefix="/attendance", tags=["Attendance"])
 
-IRN_PATTERN = re.compile(r"^CS24(0[1-9]|[1-8][0-9]|90)$", re.IGNORECASE)
-
 # Allowed video MIME types
 ALLOWED_VIDEO_CONTENT_TYPES = {
     "video/mp4",
@@ -137,6 +135,7 @@ def _run_and_track(job_id: str, video_path: str) -> None:
             "completed_at": (result.completed_at or datetime.now()).isoformat(),
         })
     except Exception as exc:
+        Path(video_path).unlink(missing_ok=True)
         _save_job(job_id, {
             "status": "failed",
             "error": str(exc),
@@ -302,7 +301,7 @@ async def get_job_status(job_id: str) -> JobStatusResponse:
     responses={500: {"model": ErrorResponse}},
     summary="List all cropped unknown face images",
     description=(
-        "Returns the filenames and public URLs of every cropped "
+        "Returns the filenames and expiring links of every cropped "
         "unknown-face image saved during video processing, "
         "so the frontend can display them for manual review."
     ),
@@ -330,7 +329,7 @@ async def list_unknown_faces() -> UnknownFacesListResponse:
 
 
 def _viewable_url(image_url: str) -> str:
-    """Sign photos served by this API; Supabase links are returned unchanged."""
+    """Sign photos served by this API. Supabase links are already signed."""
     if image_url.startswith(PHOTO_PATH_PREFIX):
         return sign_photo_path(image_url)
     return image_url
@@ -698,17 +697,6 @@ async def get_student_attendance(student_id: str, request: Request):
         )
 
     if not student_data:
-        if IRN_PATTERN.fullmatch(normalized_student_id):
-            return StudentAttendanceHistoryResponse(
-                student_id=normalized_student_id,
-                student_name=f"Student {normalized_student_id}",
-                division="Computer Science",
-                total_records=0,
-                present_count=0,
-                absent_count=0,
-                attendance_percentage=0.0,
-                records=[],
-            )
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=ErrorResponse(

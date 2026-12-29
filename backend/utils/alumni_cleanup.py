@@ -15,7 +15,7 @@ import logging
 from typing import Dict, List
 
 from models.schemas import AlumniCleanupResult, StudentBiometricRecord
-from utils.storage import load_biometrics_raw, save_biometrics_raw
+from utils.storage import biometrics_lock, load_biometrics_raw, save_biometrics_raw
 
 logger = logging.getLogger("alumni_cleanup")
 logger.setLevel(logging.INFO)
@@ -54,34 +54,35 @@ def remove_alumni(graduation_year_cutoff: int) -> AlumniCleanupResult:
         An ``AlumniCleanupResult`` summarising how many students
         were removed and their IDs.
     """
-    biometrics_store = _load_biometrics_store()
+    with biometrics_lock:
+        biometrics_store = _load_biometrics_store()
 
-    if not biometrics_store:
-        return AlumniCleanupResult(
-            success=True,
-            message="Biometric store is empty — nothing to clean up.",
-            removed_count=0,
-            removed_student_ids=[],
-        )
-
-    removed_student_ids: List[str] = []
-
-    for student_id, record in list(biometrics_store.items()):
-        if (
-            record.graduation_year is not None
-            and record.graduation_year <= graduation_year_cutoff
-        ):
-            removed_student_ids.append(student_id)
-            del biometrics_store[student_id]
-            logger.info(
-                "Removed alumnus %s (%s) — graduated %d",
-                student_id,
-                record.student_name,
-                record.graduation_year,
+        if not biometrics_store:
+            return AlumniCleanupResult(
+                success=True,
+                message="Biometric store is empty — nothing to clean up.",
+                removed_count=0,
+                removed_student_ids=[],
             )
 
-    if removed_student_ids:
-        _save_biometrics_store(biometrics_store)
+        removed_student_ids: List[str] = []
+
+        for student_id, record in list(biometrics_store.items()):
+            if (
+                record.graduation_year is not None
+                and record.graduation_year <= graduation_year_cutoff
+            ):
+                removed_student_ids.append(student_id)
+                del biometrics_store[student_id]
+                logger.info(
+                    "Removed alumnus %s (%s) — graduated %d",
+                    student_id,
+                    record.student_name,
+                    record.graduation_year,
+                )
+
+        if removed_student_ids:
+            _save_biometrics_store(biometrics_store)
 
     return AlumniCleanupResult(
         success=True,

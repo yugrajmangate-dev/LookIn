@@ -10,8 +10,10 @@ Run with:
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.security import HTTPBearer
 from fastapi.staticfiles import StaticFiles
 
@@ -20,8 +22,9 @@ from routes.admin import router as admin_router
 from routes.attendance import router as attendance_router
 from routes.auth import router as auth_router
 from routes.enroll import router as enroll_router
-from utils.auth import AdminAuthMiddleware, is_configured
+from utils.auth import AdminAuthMiddleware, error_response, is_configured
 from utils.csv_handler import initialize_csv
+from utils.storage import StorageError
 
 logger = logging.getLogger("lookin")
 
@@ -73,6 +76,21 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+# ── Errors: always {"success", "error", "detail"}, the shape the frontend reads ──
+@app.exception_handler(StorageError)
+async def storage_error_handler(request: Request, exc: StorageError):
+    return error_response(503, "Storage unavailable", str(exc))
+
+
+@app.exception_handler(HTTPException)
+async def api_error_handler(request: Request, exc: HTTPException):
+    """Send an ErrorResponse as it is, not nested inside another "detail"."""
+    if isinstance(exc.detail, dict) and "error" in exc.detail:
+        return JSONResponse(exc.detail, exc.status_code, headers=exc.headers)
+    return await http_exception_handler(request, exc)
+
 
 # ── Static Files: serve unknown face crops to the frontend ──
 # Ensure the directory exists before mounting (StaticFiles checks at init time,

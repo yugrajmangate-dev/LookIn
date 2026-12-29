@@ -45,7 +45,7 @@ services:
         generateValue: true
       # ── Supabase persistent storage (Option B — free tier) ──────────────────
       # Create a free project at https://supabase.com, then fill in these values.
-      # Buckets needed: "lookin-data" (private) and "unknown-faces" (public).
+      # Buckets needed: "lookin-data" and "unknown-faces". Keep both private.
       # Use the SERVICE ROLE key (not the anon key) — keep it secret.
       - key: SUPABASE_URL
         value: ""   # e.g. https://xxxxxxxxxxxx.supabase.co
