@@ -10,5 +10,5 @@ python-multipart>=0.0.9
 pydantic-settings>=2.2.0
 python-dotenv>=1.0.0
 supabase>=2.3.0
-pillow==10.2.0
+pillow==13.0.0
 requests>=2.31.0
