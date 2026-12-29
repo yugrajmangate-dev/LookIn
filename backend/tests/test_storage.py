@@ -220,3 +220,25 @@ def test_errors_are_not_nested(client, admin_headers):
         "error": "Student not found",
         "detail": "No student with ID 'NOBODY' is enrolled.",
     }
+
+
+def test_unknown_face_photos_use_expiring_links(client, admin_headers, bucket):
+    def list_files(options):
+        assert options["limit"] == 1000
+        return [{"name": "unknown_2.jpg"}, {"name": "unknown_1.jpg"}, {"name": ".x"}]
+
+    def sign(names, seconds):
+        assert seconds == 3600
+        return [{"signedURL": f"https://example.invalid/{n}?token=t"} for n in names]
+
+    bucket.list, bucket.create_signed_urls = list_files, sign
+    response = client.get("/api/attendance/unknown-faces", headers=admin_headers)
+    assert [face["image_url"] for face in response.json()["faces"]] == [
+        "https://example.invalid/unknown_1.jpg?token=t",
+        "https://example.invalid/unknown_2.jpg?token=t",
+    ]
+
+
+def test_unknown_student_is_not_given_a_made_up_record(client, admin_headers, bucket):
+    response = client.get("/api/attendance/student/CS2455", headers=admin_headers)
+    assert response.status_code == 404

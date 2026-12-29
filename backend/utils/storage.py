@@ -17,7 +17,7 @@ Supabase bucket layout:
     lookin-data/          (private bucket)
         biometrics.json   — student face encodings
         attendance.csv    — attendance log
-    unknown-faces/        (public bucket)
+    unknown-faces/        (private bucket, opened with links that expire)
         *.jpg             — cropped unknown-face images
 """
 
@@ -39,6 +39,8 @@ _LOOKIN_BUCKET = "lookin-data"
 _BIOMETRICS_KEY = "biometrics.json"
 _ATTENDANCE_KEY = "attendance.csv"
 _FACES_BUCKET = "unknown-faces"
+_PHOTO_LINK_SECONDS = 3600
+_MAX_PHOTOS = 1000  # Supabase returns only 100 files unless asked for more
 
 _CSV_COLUMNS = ["student_id", "student_name", "division", "date", "time", "status"]
 
@@ -223,13 +225,8 @@ def save_attendance_df(df: pd.DataFrame) -> None:
 # ──────────────────────────────────────────────
 
 
-def save_unknown_face_image(filename: str, jpeg_bytes: bytes) -> str:
-    """
-    Save a cropped unknown-face JPEG.
-
-    Returns the publicly accessible URL for the image so the frontend
-    can display it — either a Supabase CDN URL or a local static path.
-    """
+def save_unknown_face_image(filename: str, jpeg_bytes: bytes) -> None:
+    """Save a cropped unknown-face JPEG."""
     client = _get_supabase()
 
     if client:
@@ -239,11 +236,10 @@ def save_unknown_face_image(filename: str, jpeg_bytes: bytes) -> str:
                 jpeg_bytes,
                 {"content-type": "image/jpeg", "upsert": "true"},
             )
-            return client.storage.from_(_FACES_BUCKET).get_public_url(filename)
+            return
         except Exception as exc:
-            logger.error(
-                "Supabase face image upload failed: %s — saving to local disk.", exc
-            )
+            logger.error("Supabase face image upload failed: %s", exc)
+            raise StorageError("Could not save the photo to cloud storage.") from exc
 
     # ── Local filesystem fallback ─────────────────
     from config import settings
@@ -251,7 +247,6 @@ def save_unknown_face_image(filename: str, jpeg_bytes: bytes) -> str:
     out_path = settings.unknown_faces_dir / filename
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes(jpeg_bytes)
-    return f"/static/unknown_faces/{filename}"
 
 
 def list_unknown_face_images() -> list:
@@ -260,24 +255,36 @@ def list_unknown_face_images() -> list:
 
     Returns a list of ``{"filename": str, "image_url": str}`` dicts,
     sorted by filename (chronological order since filenames include timestamps).
+    Supabase links expire after an hour, so they also work for a private bucket.
     """
     client = _get_supabase()
 
     if client:
         try:
-            files = client.storage.from_(_FACES_BUCKET).list()
-            allowed = {".jpg", ".jpeg", ".png"}
-            results = []
-            for entry in files:
-                name: str = entry.get("name", "")
-                if Path(name).suffix.lower() in allowed:
-                    url = client.storage.from_(_FACES_BUCKET).get_public_url(name)
-                    results.append({"filename": name, "image_url": url})
-            return sorted(results, key=lambda x: x["filename"])
-        except Exception as exc:
-            logger.warning(
-                "Supabase face list failed: %s — falling back to local.", exc
+            bucket = client.storage.from_(_FACES_BUCKET)
+            files = bucket.list(
+                options={
+                    "limit": _MAX_PHOTOS,
+                    "sortBy": {"column": "name", "order": "desc"},
+                }
             )
+            allowed = {".jpg", ".jpeg", ".png"}
+            names = sorted(
+                entry["name"]
+                for entry in files
+                if Path(entry["name"]).suffix.lower() in allowed
+            )
+            if not names:
+                return []
+            links = bucket.create_signed_urls(names, _PHOTO_LINK_SECONDS)
+            return [
+                {"filename": name, "image_url": link["signedURL"]}
+                for name, link in zip(names, links)
+                if link["signedURL"]
+            ]
+        except Exception as exc:
+            logger.error("Supabase face list failed: %s", exc)
+            raise StorageError("Could not read from cloud storage. Try again.") from exc
 
     # ── Local filesystem fallback ─────────────────
     from config import settings

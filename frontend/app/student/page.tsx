@@ -199,10 +199,6 @@ export default function StudentDashboard(): React.JSX.Element {
               {data?.division ?? "—"}
             </p>
           </div>
-          <div>
-            <p className="text-xs text-gray-500">Email</p>
-            <p className="mt-1 text-sm font-semibold text-gray-900">student@college.edu</p>
-          </div>
         </div>
       </div>
 
@@ -352,36 +348,6 @@ export default function StudentDashboard(): React.JSX.Element {
             </p>
           </div>
         )}
-      </div>
-
-      {/* Subject-wise Attendance */}
-      <div className="rounded-2xl border border-gray-200/80 bg-white shadow-sm">
-        <div className="border-b border-gray-200 px-5 py-4">
-          <h3 className="font-semibold text-gray-900">Subject-wise Attendance</h3>
-          <p className="text-xs text-gray-500">Summary by subject for the current term</p>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className="border-b border-gray-200 text-left text-xs font-medium uppercase text-gray-500">
-                <th className="px-5 py-3">Subject</th>
-                <th className="px-5 py-3">Classes</th>
-                <th className="px-5 py-3">Present</th>
-                <th className="px-5 py-3">Attendance %</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100">
-              {["Data Structures", "Operating Systems", "DBMS"].map((subject) => (
-                <tr key={subject} className="transition-colors hover:bg-gray-50">
-                  <td className="px-5 py-4 text-sm text-gray-900">{subject}</td>
-                  <td className="px-5 py-4 text-sm text-gray-700">—</td>
-                  <td className="px-5 py-4 text-sm text-gray-700">—</td>
-                  <td className="px-5 py-4 text-sm text-gray-700">—</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
       </div>
     </div>
   );
