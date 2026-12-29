@@ -21,7 +21,7 @@ import pandas as pd
 
 from config import settings
 from models.schemas import AttendanceRecord
-from utils.storage import load_attendance_df, save_attendance_df
+from utils.storage import attendance_lock, load_attendance_df, save_attendance_df
 
 ATTENDANCE_COLUMNS: List[str] = [
     "student_id",
@@ -64,38 +64,39 @@ def mark_student_present(
     attendance_date = target_date or now.date()
     attendance_time = now.strftime("%H:%M:%S")
 
-    df = load_attendance_df()
+    with attendance_lock:
+        df = load_attendance_df()
 
-    if not df.empty:
-        dup = (
-            (df["student_id"] == student_id)
-            & (df["date"] == str(attendance_date))
-            & (df["status"] == "present")
-        )
-        if dup.any():
-            row = df.loc[dup].iloc[0]
-            return AttendanceRecord(
-                student_id=row["student_id"],
-                student_name=row["student_name"],
-                division=row["division"] if pd.notna(row.get("division")) else None,
-                date=date.fromisoformat(row["date"]),
-                time=row["time"],
-                status=row["status"],
+        if not df.empty:
+            dup = (
+                (df["student_id"] == student_id)
+                & (df["date"] == str(attendance_date))
+                & (df["status"] == "present")
             )
+            if dup.any():
+                row = df.loc[dup].iloc[0]
+                return AttendanceRecord(
+                    student_id=row["student_id"],
+                    student_name=row["student_name"],
+                    division=row["division"] if pd.notna(row.get("division")) else None,
+                    date=date.fromisoformat(row["date"]),
+                    time=row["time"],
+                    status=row["status"],
+                )
 
-    new_record = AttendanceRecord(
-        student_id=student_id,
-        student_name=student_name,
-        division=division,
-        date=attendance_date,
-        time=attendance_time,
-        status="present",
-    )
+        new_record = AttendanceRecord(
+            student_id=student_id,
+            student_name=student_name,
+            division=division,
+            date=attendance_date,
+            time=attendance_time,
+            status="present",
+        )
 
-    new_row = pd.DataFrame([new_record.model_dump()])
-    new_row["date"] = new_row["date"].astype(str)
-    updated_df = pd.concat([df, new_row], ignore_index=True)
-    save_attendance_df(updated_df)
+        new_row = pd.DataFrame([new_record.model_dump()])
+        new_row["date"] = new_row["date"].astype(str)
+        updated_df = pd.concat([df, new_row], ignore_index=True)
+        save_attendance_df(updated_df)
 
     return new_record
 
@@ -142,33 +143,34 @@ def manual_override_attendance(
     attendance_date = target_date or now.date()
     attendance_time = now.strftime("%H:%M:%S")
 
-    df = load_attendance_df()
+    with attendance_lock:
+        df = load_attendance_df()
 
-    dup = (
-        (df["student_id"] == student_id)
-        & (df["date"] == str(attendance_date))
-    ) if not df.empty else pd.Series([], dtype=bool)
+        dup = (
+            (df["student_id"] == student_id)
+            & (df["date"] == str(attendance_date))
+        ) if not df.empty else pd.Series([], dtype=bool)
 
-    if not df.empty and dup.any():
-        df.loc[dup, "status"] = status
-        df.loc[dup, "time"] = attendance_time
-        df.loc[dup, "student_name"] = student_name
-        if division is not None:
-            df.loc[dup, "division"] = division
-        save_attendance_df(df)
-    else:
-        new_record_schema = AttendanceRecord(
-            student_id=student_id,
-            student_name=student_name,
-            division=division,
-            date=attendance_date,
-            time=attendance_time,
-            status=status,
-        )
-        new_row = pd.DataFrame([new_record_schema.model_dump()])
-        new_row["date"] = new_row["date"].astype(str)
-        updated_df = pd.concat([df, new_row], ignore_index=True)
-        save_attendance_df(updated_df)
+        if not df.empty and dup.any():
+            df.loc[dup, "status"] = status
+            df.loc[dup, "time"] = attendance_time
+            df.loc[dup, "student_name"] = student_name
+            if division is not None:
+                df.loc[dup, "division"] = division
+            save_attendance_df(df)
+        else:
+            new_record_schema = AttendanceRecord(
+                student_id=student_id,
+                student_name=student_name,
+                division=division,
+                date=attendance_date,
+                time=attendance_time,
+                status=status,
+            )
+            new_row = pd.DataFrame([new_record_schema.model_dump()])
+            new_row["date"] = new_row["date"].astype(str)
+            updated_df = pd.concat([df, new_row], ignore_index=True)
+            save_attendance_df(updated_df)
 
     return AttendanceRecord(
         student_id=student_id,

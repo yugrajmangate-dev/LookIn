@@ -39,7 +39,7 @@ from models.schemas import (
     CVVerificationResult,
 )
 from utils.auth import clear_pin_attempts, error_response, hash_pin
-from utils.storage import load_biometrics_raw, save_biometrics_raw
+from utils.storage import biometrics_lock, load_biometrics_raw, save_biometrics_raw
 
 router = APIRouter(prefix="/enroll", tags=["Enrollment"])
 
@@ -223,45 +223,46 @@ async def enroll_student(
             )
 
     # ── Persist to biometrics store ──────────────────────────────
-    try:
-        biometrics_store = _load_biometrics_store()
-    except Exception as load_error:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=ErrorResponse(
-                error="Storage read error",
-                detail=f"Failed to load biometric store: {load_error}",
-            ).model_dump(),
-        )
+    with biometrics_lock:
+        try:
+            biometrics_store = _load_biometrics_store()
+        except Exception as load_error:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=ErrorResponse(
+                    error="Storage read error",
+                    detail=f"Failed to load biometric store: {load_error}",
+                ).model_dump(),
+            )
 
-    if student_id in biometrics_store:
-        # Append new encodings to the existing record
-        existing_record = biometrics_store[student_id]
-        existing_record.student_name = student_name  # Allow name updates
-        existing_record.division = division
-        if graduation_year is not None:
-            existing_record.graduation_year = graduation_year
-        existing_record.encodings.extend(new_encoding_records)
-    else:
-        # Create a brand-new record
-        biometrics_store[student_id] = StudentBiometricRecord(
-            student_id=student_id,
-            student_name=student_name,
-            division=division,
-            graduation_year=graduation_year,
-            encodings=new_encoding_records,
-        )
+        if student_id in biometrics_store:
+            # Append new encodings to the existing record
+            existing_record = biometrics_store[student_id]
+            existing_record.student_name = student_name  # Allow name updates
+            existing_record.division = division
+            if graduation_year is not None:
+                existing_record.graduation_year = graduation_year
+            existing_record.encodings.extend(new_encoding_records)
+        else:
+            # Create a brand-new record
+            biometrics_store[student_id] = StudentBiometricRecord(
+                student_id=student_id,
+                student_name=student_name,
+                division=division,
+                graduation_year=graduation_year,
+                encodings=new_encoding_records,
+            )
 
-    try:
-        _save_biometrics_store(biometrics_store)
-    except Exception as save_error:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=ErrorResponse(
-                error="Storage write error",
-                detail=f"Failed to save biometric store: {save_error}",
-            ).model_dump(),
-        )
+        try:
+            _save_biometrics_store(biometrics_store)
+        except Exception as save_error:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=ErrorResponse(
+                    error="Storage write error",
+                    detail=f"Failed to save biometric store: {save_error}",
+                ).model_dump(),
+            )
 
     total_encodings = len(biometrics_store[student_id].encodings)
 
@@ -345,39 +346,40 @@ async def list_enrolled_students() -> EnrolledStudentsListResponse:
 )
 async def delete_student(student_id: str) -> DeleteStudentResponse:
     """Delete a single student's biometric record by student_id."""
-    try:
-        biometrics_store = _load_biometrics_store()
-    except Exception as load_error:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=ErrorResponse(
-                error="Storage read error",
-                detail=f"Failed to load biometric store: {load_error}",
-            ).model_dump(),
-        )
+    with biometrics_lock:
+        try:
+            biometrics_store = _load_biometrics_store()
+        except Exception as load_error:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=ErrorResponse(
+                    error="Storage read error",
+                    detail=f"Failed to load biometric store: {load_error}",
+                ).model_dump(),
+            )
 
-    if student_id not in biometrics_store:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=ErrorResponse(
-                error="Student not found",
-                detail=f"No student with ID '{student_id}' is enrolled.",
-            ).model_dump(),
-        )
+        if student_id not in biometrics_store:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=ErrorResponse(
+                    error="Student not found",
+                    detail=f"No student with ID '{student_id}' is enrolled.",
+                ).model_dump(),
+            )
 
-    student_name = biometrics_store[student_id].student_name
-    del biometrics_store[student_id]
+        student_name = biometrics_store[student_id].student_name
+        del biometrics_store[student_id]
 
-    try:
-        _save_biometrics_store(biometrics_store)
-    except Exception as save_error:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=ErrorResponse(
-                error="Storage write error",
-                detail=f"Failed to save biometric store: {save_error}",
-            ).model_dump(),
-        )
+        try:
+            _save_biometrics_store(biometrics_store)
+        except Exception as save_error:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=ErrorResponse(
+                    error="Storage write error",
+                    detail=f"Failed to save biometric store: {save_error}",
+                ).model_dump(),
+            )
 
     return DeleteStudentResponse(
         success=True,
@@ -402,15 +404,19 @@ async def delete_student(student_id: str) -> DeleteStudentResponse:
 )
 def set_student_pin(student_id: str, payload: SetPinRequest):
     """**Admin-only** endpoint. Only a salted hash of the PIN is stored."""
-    biometrics_store = _load_biometrics_store()
-    if student_id not in biometrics_store:
-        return error_response(
-            404, "Student not found", f"No student with ID '{student_id}' is enrolled."
-        )
+    pin_hash = hash_pin(payload.pin)  # slow on purpose, so done before the lock
+    with biometrics_lock:
+        biometrics_store = _load_biometrics_store()
+        if student_id not in biometrics_store:
+            return error_response(
+                404,
+                "Student not found",
+                f"No student with ID '{student_id}' is enrolled.",
+            )
 
-    student = biometrics_store[student_id]
-    student.pin_hash = hash_pin(payload.pin)
-    _save_biometrics_store(biometrics_store)
+        student = biometrics_store[student_id]
+        student.pin_hash = pin_hash
+        _save_biometrics_store(biometrics_store)
     clear_pin_attempts(student_id.strip().upper())
 
     return SetPinResponse(

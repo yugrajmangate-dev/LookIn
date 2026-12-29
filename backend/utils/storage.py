@@ -9,6 +9,10 @@ all data is stored in Supabase Storage so it survives container restarts.
 When those env vars are absent (local development), all data falls back
 to the local filesystem — zero config required for dev.
 
+When Supabase is configured but cannot be reached, reading or saving student
+and attendance data raises ``StorageError``. It must never look like "no data
+yet": the next save would then overwrite everything that is stored.
+
 Supabase bucket layout:
     lookin-data/          (private bucket)
         biometrics.json   — student face encodings
@@ -22,6 +26,8 @@ from __future__ import annotations
 import io
 import json
 import logging
+import os
+import threading
 from pathlib import Path
 from typing import Optional
 
@@ -35,6 +41,15 @@ _ATTENDANCE_KEY = "attendance.csv"
 _FACES_BUCKET = "unknown-faces"
 
 _CSV_COLUMNS = ["student_id", "student_name", "division", "date", "time", "status"]
+
+# Every change loads the whole file, edits it and saves it back. Hold the lock
+# for all three steps, or two changes at the same time can undo each other.
+biometrics_lock = threading.Lock()
+attendance_lock = threading.Lock()
+
+
+class StorageError(Exception):
+    """Stored data could not be read or saved."""
 
 
 # ──────────────────────────────────────────────
@@ -55,8 +70,6 @@ def _get_supabase():
     if _client_initialised:
         return _supabase_client
 
-    _client_initialised = True
-
     from config import settings  # deferred to avoid circular import at module level
 
     url = settings.supabase_url.strip()
@@ -64,19 +77,53 @@ def _get_supabase():
 
     if not url or not key:
         logger.info("Supabase not configured — using local filesystem storage.")
-        _supabase_client = None
+        _client_initialised = True
         return None
 
     try:
         from supabase import create_client
 
         _supabase_client = create_client(url, key)
+        _client_initialised = True
         logger.info("Supabase storage client initialised.")
     except Exception as exc:
         logger.error("Failed to create Supabase client: %s", exc)
-        _supabase_client = None
+        raise StorageError("Could not connect to cloud storage.") from exc
 
     return _supabase_client
+
+
+def _download(client, key: str) -> Optional[bytes]:
+    """Return a file from the private bucket, or None if it was never saved."""
+    try:
+        return client.storage.from_(_LOOKIN_BUCKET).download(key)
+    except Exception as exc:
+        if "object not found" in str(exc).lower():
+            return None
+        logger.error("Supabase download of %s failed: %s", key, exc)
+        raise StorageError("Could not read from cloud storage. Try again.") from exc
+
+
+def _upload(client, key: str, content: bytes, content_type: str) -> None:
+    """Save a file to the private bucket."""
+    try:
+        client.storage.from_(_LOOKIN_BUCKET).upload(
+            key, content, {"content-type": content_type, "upsert": "true"}
+        )
+    except Exception as exc:
+        logger.error("Supabase upload of %s failed: %s", key, exc)
+        raise StorageError(
+            "Could not save to cloud storage. Check whether the change is "
+            "there before trying again."
+        ) from exc
+
+
+def _write_local(path: Path, content: bytes) -> None:
+    """Replace a local file in one step, so a crash cannot leave half a file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp_path = path.with_name(path.name + ".tmp")
+    temp_path.write_bytes(content)
+    os.replace(temp_path, path)
 
 
 # ──────────────────────────────────────────────
@@ -88,18 +135,13 @@ def load_biometrics_raw() -> dict:
     """
     Load the raw biometrics dict.
     Returns an empty dict if the file does not exist yet.
+    Raises StorageError if Supabase cannot be read.
     """
     client = _get_supabase()
 
     if client:
-        try:
-            raw = client.storage.from_(_LOOKIN_BUCKET).download(_BIOMETRICS_KEY)
-            return json.loads(raw.decode("utf-8"))
-        except Exception as exc:
-            logger.warning(
-                "Supabase biometrics download failed: %s — returning empty store.", exc
-            )
-            return {}
+        raw = _download(client, _BIOMETRICS_KEY)
+        return {} if raw is None else json.loads(raw.decode("utf-8"))
 
     # ── Local filesystem fallback ─────────────────
     from config import settings
@@ -123,24 +165,13 @@ def save_biometrics_raw(data: dict) -> None:
     client = _get_supabase()
 
     if client:
-        try:
-            client.storage.from_(_LOOKIN_BUCKET).upload(
-                _BIOMETRICS_KEY,
-                encoded,
-                {"content-type": "application/json", "upsert": "true"},
-            )
-            return
-        except Exception as exc:
-            logger.error(
-                "Supabase biometrics upload failed: %s — writing to local disk.", exc
-            )
+        _upload(client, _BIOMETRICS_KEY, encoded, "application/json")
+        return
 
     # ── Local filesystem fallback ─────────────────
     from config import settings
 
-    path = settings.biometrics_path
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(encoded)
+    _write_local(settings.biometrics_path, encoded)
 
 
 # ──────────────────────────────────────────────
@@ -152,18 +183,15 @@ def load_attendance_df() -> pd.DataFrame:
     """
     Load the full attendance CSV.
     Returns an empty DataFrame with correct columns if the file does not exist.
+    Raises StorageError if Supabase cannot be read.
     """
     client = _get_supabase()
 
     if client:
-        try:
-            raw = client.storage.from_(_LOOKIN_BUCKET).download(_ATTENDANCE_KEY)
-            return pd.read_csv(io.BytesIO(raw), dtype=str)
-        except Exception as exc:
-            logger.warning(
-                "Supabase attendance download failed: %s — returning empty.", exc
-            )
+        raw = _download(client, _ATTENDANCE_KEY)
+        if raw is None:
             return pd.DataFrame(columns=_CSV_COLUMNS)
+        return pd.read_csv(io.BytesIO(raw), dtype=str)
 
     # ── Local filesystem fallback ─────────────────
     from config import settings
@@ -181,24 +209,13 @@ def save_attendance_df(df: pd.DataFrame) -> None:
     client = _get_supabase()
 
     if client:
-        try:
-            client.storage.from_(_LOOKIN_BUCKET).upload(
-                _ATTENDANCE_KEY,
-                csv_bytes,
-                {"content-type": "text/csv", "upsert": "true"},
-            )
-            return
-        except Exception as exc:
-            logger.error(
-                "Supabase attendance upload failed: %s — writing to local disk.", exc
-            )
+        _upload(client, _ATTENDANCE_KEY, csv_bytes, "text/csv")
+        return
 
     # ── Local filesystem fallback ─────────────────
     from config import settings
 
-    path = settings.attendance_csv_path
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(csv_bytes)
+    _write_local(settings.attendance_csv_path, csv_bytes)
 
 
 # ──────────────────────────────────────────────

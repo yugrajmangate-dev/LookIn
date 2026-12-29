@@ -25,12 +25,16 @@ def client(tmp_path, monkeypatch):
 
     import main
     from routes import auth
+    from utils import storage
+
+    monkeypatch.setattr(storage, "_supabase_client", None)
+    monkeypatch.setattr(storage, "_client_initialised", False)
 
     monkeypatch.setattr(auth, "FAILED_LOGIN_DELAY_SECONDS", 0)
     for route in main.app.routes:
         if getattr(route, "name", "") == "unknown_faces":
             faces_dir = tmp_path / "unknown_faces"
-            faces_dir.mkdir()
+            faces_dir.mkdir(exist_ok=True)
             monkeypatch.setattr(route.app, "directory", str(faces_dir))
             monkeypatch.setattr(route.app, "all_directories", [str(faces_dir)])
 

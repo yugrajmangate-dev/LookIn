@@ -137,6 +137,7 @@ def _run_and_track(job_id: str, video_path: str) -> None:
             "completed_at": (result.completed_at or datetime.now()).isoformat(),
         })
     except Exception as exc:
+        Path(video_path).unlink(missing_ok=True)
         _save_job(job_id, {
             "status": "failed",
             "error": str(exc),
